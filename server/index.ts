@@ -86,7 +86,7 @@ app.use((req, res, next) => {
   // Backstop only. Every known async path handles its own errors; this exists so
   // that an unhandled one degrades into a log line and an unhealthy probe rather
   // than a dead kiosk in front of a guest. The container orchestrator decides
-  // whether to replace us, based on /api/health.
+  // whether to replace us, based on /api/livez.
   process.on("unhandledRejection", (reason: any) => {
     log(`unhandled rejection: ${reason?.message ?? reason}`, "fatal");
   });

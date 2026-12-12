@@ -54,12 +54,14 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
 
   /** Creative config, so the kiosk UI is driven entirely by shared/presets.ts. */
   /**
-   * Container health probe.
+   * Database health, on demand. Not the container's probe: that is /api/livez
+   * above, because every request here is a query, and a probe on it every few
+   * seconds kept the database from ever sleeping. This is the route a slow
+   * external check asks (never under five minutes apart).
    *
    * Deliberately checks the database rather than just returning 200. A process
-   * that is listening but cannot reach Postgres is useless to a kiosk, and a
-   * probe that only proves "node is alive" would keep routing guests to it.
-   * Storage is reported but never fails the probe — the app degrades to
+   * that is listening but cannot reach Postgres is useless to a kiosk.
+   * Storage is reported but never fails the check — the app degrades to
    * proxying provider audio, so a bad bucket should not take the show down.
    */
   app.get("/api/health", async (_req, res) => {

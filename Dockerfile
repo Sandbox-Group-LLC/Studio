@@ -45,9 +45,12 @@ USER node
 
 EXPOSE 3000
 
-# Checks the database, not just that the process is listening. A container that
-# answers on the port but cannot reach Postgres is useless to a kiosk.
+# Checks that the process is listening, and nothing else, so this probe can
+# never keep the database awake: /api/livez answers without touching it, and
+# Neon suspends a database only after five minutes without a query. Whether
+# Postgres is reachable is /api/health's question, for a slow external check
+# (never under five minutes apart), not for a probe.
 HEALTHCHECK --interval=30s --timeout=10s --start-period=20s --retries=3 \
-  CMD curl -fsS http://127.0.0.1:${PORT}/api/health > /dev/null || exit 1
+  CMD curl -fsS http://127.0.0.1:${PORT}/api/livez > /dev/null || exit 1
 
 CMD ["node", "dist/index.cjs"]
