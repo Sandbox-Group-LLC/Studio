@@ -100,13 +100,14 @@ To confirm a deployment carries `/api/livez`, read the body, not the status:
 `{"ok":true,"service":"the-studio","uptimeSec":123}`. A `200` on its own proves nothing, because
 the web app's catch-all already answers unknown paths with a page.
 
-Two things still query the database on a timer, and are left that way:
+One thing still queries the database on a timer, and is left that way:
 
-- The image's own `HEALTHCHECK` (in the `Dockerfile`) names `/api/health`. The platform's health
-  check overrides it, so it only runs where no platform check is set. Point the platform at
-  `/api/livez`; do not remove its health check.
 - The ops dashboard (`/#/ops`) polls every five seconds while it is open. An open dashboard keeps
   the database awake, which is what a live queue is for. Close the tab and it sleeps.
+
+The image's own `HEALTHCHECK` (in the `Dockerfile`) probes `/api/livez` as well. Keep it there,
+and keep the platform's health check pointed at `/api/livez` rather than removed: a probe on
+`/api/health` every few seconds is the leak this section exists to close.
 
 ---
 
