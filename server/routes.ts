@@ -9,6 +9,9 @@ import { createMusicTask, getCredits, transport } from "./kie";
 import { startPoller } from "./poller";
 import { log } from "./log";
 
+/** The name this service is deployed under, as /api/livez reports it. */
+const SERVICE = "the-studio";
+
 function toPublic(t: Track): PublicTrack {
   return {
     claimCode: t.claimCode,
@@ -31,6 +34,22 @@ function toPublic(t: Track): PublicTrack {
 export async function registerRoutes(httpServer: Server, app: Express): Promise<Server> {
   startPoller();
   startHousekeeping();
+
+  /**
+   * Process liveness, and nothing else.
+   *
+   * This is the path for the container platform to probe. It touches no
+   * database, no bucket and no provider, so asking it every few seconds costs
+   * nothing, and an idle database is left alone long enough to sleep. All it
+   * proves is that this process can answer.
+   *
+   * That is the trade. `/api/health` below is the route that proves the
+   * database, and because every request to it is a query, it belongs on a slow
+   * external check (never under five minutes), not on a platform probe.
+   */
+  app.get("/api/livez", (_req, res) => {
+    res.json({ ok: true, service: SERVICE, uptimeSec: Math.floor(process.uptime()) });
+  });
 
   /** Creative config, so the kiosk UI is driven entirely by shared/presets.ts. */
   /**
