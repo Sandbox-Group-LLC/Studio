@@ -39,6 +39,11 @@ NAT with no inbound route. A single shared poller (`server/poller.ts`) watches e
 in-flight job every six seconds, so request volume stays flat regardless of queue depth and
 nothing depends on the venue's network accepting inbound traffic.
 
+The poller only queries while it has something to watch. A submit puts it on that six-second
+cadence, a check that finds nothing pending takes it off, and in between it looks once every
+fifteen minutes in case a restart or another process left a row behind. An idle kiosk now costs
+its database one query a quarter-hour instead of ten a minute. See [Health checks](#health-checks).
+
 ---
 
 ## Running it
@@ -47,6 +52,7 @@ nothing depends on the venue's network accepting inbound traffic.
 npm install
 cp .env.example .env   # then fill in DATABASE_URL
 npm run dev          # Express + Vite on http://localhost:5000
+npm test             # builds, then boots that build against a database nothing listens on
 ```
 
 ### The API key
@@ -65,6 +71,42 @@ Running outside that environment: export the key and add
 Without a key the whole app still runs — submissions land in the queue and surface as
 `Unauthorized` on the ops dashboard, which is the same failure path a bad key produces at
 the show.
+
+---
+
+## Health checks
+
+| Route | What one request proves | Talks to the database | Meant for |
+| --- | --- | --- | --- |
+| `GET /api/livez` | That this process answers. Nothing else. | Never | The container platform's probe, as often as it likes. |
+| `GET /api/health` | That this process can reach the database. The bucket and the provider route are reported, and never fail it. | Every request is one query. | On demand, and a slow external check. |
+
+`/api/livez` answers `200` with `ok`, `service` and `uptimeSec`. `/api/health` is unchanged: it
+answers `503` the moment the database is out of reach.
+
+**Once the platform's probe points at `/api/livez`, a green probe no longer proves the database
+is reachable.** A container that is listening but cannot reach Postgres stays up, answers
+`/api/livez`, and fails every guest. That is the trade, and it is made because the database only
+sleeps after five minutes without a query, which a probe that queries it every few seconds never
+allows. What covers the gap instead:
+
+- **A slow external check of `/api/health`, every thirty minutes** (never under five). It answers
+  `503` as soon as the database is out of reach.
+- **The container log.** A submit that cannot reach the database is refused with a `500` and
+  logged, as before. The poller's fifteen-minute check writes an error-level line when it cannot
+  reach the database, then keeps looking every six seconds until it can.
+
+To confirm a deployment carries `/api/livez`, read the body, not the status:
+`{"ok":true,"service":"the-studio","uptimeSec":123}`. A `200` on its own proves nothing, because
+the web app's catch-all already answers unknown paths with a page.
+
+Two things still query the database on a timer, and are left that way:
+
+- The image's own `HEALTHCHECK` (in the `Dockerfile`) names `/api/health`. The platform's health
+  check overrides it, so it only runs where no platform check is set. Point the platform at
+  `/api/livez`; do not remove its health check.
+- The ops dashboard (`/#/ops`) polls every five seconds while it is open. An open dashboard keeps
+  the database awake, which is what a live queue is for. Close the tab and it sleeps.
 
 ---
 
