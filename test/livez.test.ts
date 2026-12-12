@@ -137,6 +137,15 @@ test("the built server, started against a database nothing listens on", async (t
     assert.notEqual(body.db, "ok");
   });
 
+  await t.test("it is noticed: the poller's check at boot writes an error to stderr", async () => {
+    await waitFor(server.stderr, "could not reach the database", "the poller's error line");
+    assert.doesNotMatch(
+      server.stdout(),
+      /could not reach the database/,
+      "an error belongs on stderr, not among the info lines",
+    );
+  });
+
   await t.test("a submit that cannot reach the database answers 500 and is logged on stderr", async () => {
     const res = await fetch(`${server.base}/api/tracks`, {
       method: "POST",

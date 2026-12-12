@@ -3,10 +3,10 @@ import type { Server } from "node:http";
 import { storage, generateClaimCode } from "./storage";
 import { createTrackSchema, type PublicTrack, type Track } from "@shared/schema";
 import { getObject, isConfigured, checkAccess, RETENTION_DAYS } from "./objects";
-import { startHousekeeping, retryUningested } from "./ingest";
+import { ingestTrack, startHousekeeping, retryUningested } from "./ingest";
 import { composePrompt, cleanName, PRESETS } from "@shared/presets";
-import { createMusicTask, getCredits, transport } from "./kie";
-import { startPoller } from "./poller";
+import { createMusicTask, getCredits, getTaskResult, transport } from "./kie";
+import { createPoller } from "./poller";
 import { log } from "./log";
 
 /** The name this service is deployed under, as /api/livez reports it. */
@@ -32,7 +32,8 @@ function toPublic(t: Track): PublicTrack {
 }
 
 export async function registerRoutes(httpServer: Server, app: Express): Promise<Server> {
-  startPoller();
+  const poller = createPoller({ storage, getTaskResult, ingestTrack });
+  poller.start();
   startHousekeeping();
 
   /**
@@ -133,6 +134,10 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       readyAt: null,
     } as any);
 
+    // The row exists, so the poller has something to watch: put it on its
+    // six-second cadence now rather than waiting for its fifteen-minute check.
+    poller.noteInFlight();
+
     // Respond first, submit second: a slow provider must never block the booth.
     res.status(201).json({ claimCode: track.claimCode, status: track.status });
 
@@ -144,6 +149,9 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
         negativeTags: composed.negativeTags,
       });
       await storage.updateTrack(track.id, { taskId, status: "generating" });
+      // The task id can be slow to arrive. Say so again, in case the poller has
+      // already looked, found nothing it could act on, and gone back to sleep.
+      poller.noteInFlight();
       log(`submitted ${track.claimCode} as task ${taskId}`, "tracks");
     } catch (err: any) {
       await storage.updateTrack(track.id, {
@@ -217,6 +225,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       taskId: null,
       createdAt: Date.now(),
     });
+    poller.noteInFlight();
 
     try {
       const taskId = await createMusicTask({
@@ -226,6 +235,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
         negativeTags: "",
       });
       const updated = await storage.updateTrack(track.id, { taskId, status: "generating" });
+      poller.noteInFlight();
       res.json(updated);
     } catch (err: any) {
       const updated = await storage.updateTrack(track.id, {
