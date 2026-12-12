@@ -3,11 +3,14 @@ import type { Server } from "node:http";
 import { storage, generateClaimCode } from "./storage";
 import { createTrackSchema, type PublicTrack, type Track } from "@shared/schema";
 import { getObject, isConfigured, checkAccess, RETENTION_DAYS } from "./objects";
-import { startHousekeeping, retryUningested } from "./ingest";
+import { ingestTrack, startHousekeeping, retryUningested } from "./ingest";
 import { composePrompt, cleanName, PRESETS } from "@shared/presets";
-import { createMusicTask, getCredits, transport } from "./kie";
-import { startPoller } from "./poller";
+import { createMusicTask, getCredits, getTaskResult, transport } from "./kie";
+import { createPoller } from "./poller";
 import { log } from "./log";
+
+/** The name this service is deployed under, as /api/livez reports it. */
+const SERVICE = "the-studio";
 
 function toPublic(t: Track): PublicTrack {
   return {
@@ -29,8 +32,25 @@ function toPublic(t: Track): PublicTrack {
 }
 
 export async function registerRoutes(httpServer: Server, app: Express): Promise<Server> {
-  startPoller();
+  const poller = createPoller({ storage, getTaskResult, ingestTrack });
+  poller.start();
   startHousekeeping();
+
+  /**
+   * Process liveness, and nothing else.
+   *
+   * This is the path for the container platform to probe. It touches no
+   * database, no bucket and no provider, so asking it every few seconds costs
+   * nothing, and an idle database is left alone long enough to sleep. All it
+   * proves is that this process can answer.
+   *
+   * That is the trade. `/api/health` below is the route that proves the
+   * database, and because every request to it is a query, it belongs on a slow
+   * external check (never under five minutes), not on a platform probe.
+   */
+  app.get("/api/livez", (_req, res) => {
+    res.json({ ok: true, service: SERVICE, uptimeSec: Math.floor(process.uptime()) });
+  });
 
   /** Creative config, so the kiosk UI is driven entirely by shared/presets.ts. */
   /**
@@ -114,6 +134,10 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       readyAt: null,
     } as any);
 
+    // The row exists, so the poller has something to watch: put it on its
+    // six-second cadence now rather than waiting for its fifteen-minute check.
+    poller.noteInFlight();
+
     // Respond first, submit second: a slow provider must never block the booth.
     res.status(201).json({ claimCode: track.claimCode, status: track.status });
 
@@ -125,6 +149,9 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
         negativeTags: composed.negativeTags,
       });
       await storage.updateTrack(track.id, { taskId, status: "generating" });
+      // The task id can be slow to arrive. Say so again, in case the poller has
+      // already looked, found nothing it could act on, and gone back to sleep.
+      poller.noteInFlight();
       log(`submitted ${track.claimCode} as task ${taskId}`, "tracks");
     } catch (err: any) {
       await storage.updateTrack(track.id, {
@@ -198,6 +225,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       taskId: null,
       createdAt: Date.now(),
     });
+    poller.noteInFlight();
 
     try {
       const taskId = await createMusicTask({
@@ -207,6 +235,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
         negativeTags: "",
       });
       const updated = await storage.updateTrack(track.id, { taskId, status: "generating" });
+      poller.noteInFlight();
       res.json(updated);
     } catch (err: any) {
       const updated = await storage.updateTrack(track.id, {
