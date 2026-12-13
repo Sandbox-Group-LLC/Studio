@@ -41,8 +41,8 @@ nothing depends on the venue's network accepting inbound traffic.
 
 The poller only queries while it has something to watch. A submit puts it on that six-second
 cadence, a check that finds nothing pending takes it off, and in between it looks once every
-fifteen minutes in case a restart or another process left a row behind. An idle kiosk now costs
-its database one query a quarter-hour instead of ten a minute. See [Health checks](#health-checks).
+thirty minutes in case a restart or another process left a row behind. An idle kiosk now costs
+its database one query every half-hour instead of ten a minute. See [Health checks](#health-checks).
 
 ---
 
@@ -93,7 +93,7 @@ allows. What covers the gap instead:
 - **A slow external check of `/api/health`, every thirty minutes** (never under five). It answers
   `503` as soon as the database is out of reach.
 - **The container log.** A submit that cannot reach the database is refused with a `500` and
-  logged, as before. The poller's fifteen-minute check writes an error-level line when it cannot
+  logged, as before. The poller's thirty-minute check writes an error-level line when it cannot
   reach the database, then keeps looking every six seconds until it can.
 
 To confirm a deployment carries `/api/livez`, read the body, not the status:

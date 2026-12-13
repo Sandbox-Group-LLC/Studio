@@ -20,12 +20,12 @@ import type { Track } from "@shared/schema";
  * - Fast (`INTERVAL_MS`). A track is pending, or may be. Unchanged from before,
  *   so a guest's phone sees progress exactly as it did.
  * - Backstop (`BACKSTOP_MS`). Nothing is pending. Deliberately longer than
- *   Neon's idle window, so this is one wake a quarter-hour rather than a lease
+ *   Neon's idle window, so this is one wake every half-hour rather than a lease
  *   on the database. It catches a row this process was never told about: left
  *   pending by a crash, or written by another instance sharing the database.
  */
 export const INTERVAL_MS = 6000;
-export const BACKSTOP_MS = 15 * 60 * 1000;
+export const BACKSTOP_MS = 30 * 60 * 1000;
 export const TIMEOUT_MS = 12 * 60 * 1000;
 
 /** What the poller needs from the rest of the app. Passed in, so the gate can be tested without a database. */
