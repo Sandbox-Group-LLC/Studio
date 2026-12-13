@@ -137,7 +137,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     } as any);
 
     // The row exists, so the poller has something to watch: put it on its
-    // six-second cadence now rather than waiting for its fifteen-minute check.
+    // six-second cadence now rather than waiting for its thirty-minute check.
     poller.noteInFlight();
 
     // Respond first, submit second: a slow provider must never block the booth.

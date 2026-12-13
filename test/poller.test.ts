@@ -14,7 +14,7 @@ import type { Track } from "../shared/schema";
 /**
  * The poller's gate, with no database: a fake table that answers the two
  * queries the poller makes, the clock under node:test's mock timers (so the
- * real six-second and fifteen-minute constants are what gets exercised), and
+ * real six-second and thirty-minute constants are what gets exercised), and
  * a fake music provider.
  */
 
@@ -139,6 +139,9 @@ test("the backstop outlasts Neon's idle window", () => {
     `the backstop is ${BACKSTOP_MS}ms, which must be longer than the ${NEON_IDLE_MS}ms after which Neon suspends`,
   );
   assert.equal(INTERVAL_MS, 6 * SECOND, "a job in flight is still polled every six seconds");
+  // The owner's decision of 2026-12-12: thirty minutes. Each wake holds the compute for about
+  // six minutes, so a shorter backstop keeps the database awake a larger share of every hour.
+  assert.equal(BACKSTOP_MS, 30 * MINUTE, "the backstop is thirty minutes");
 });
 
 test("while nothing is pending: one query at boot, then none until the backstop", async (t) => {
@@ -152,11 +155,11 @@ test("while nothing is pending: one query at boot, then none until the backstop"
   assert.equal(db.calls.listPending, 1, "one query at boot to learn what a restart left behind");
 
   await pass(t, BACKSTOP_MS - 1);
-  assert.equal(db.calls.listPending, 1, "nothing more for almost fifteen minutes");
+  assert.equal(db.calls.listPending, 1, "nothing more for almost thirty minutes");
   assert.equal(provider.mock.callCount(), 0, "and no call to the music provider");
 
   await pass(t, 1);
-  assert.equal(db.calls.listPending, 2, "the backstop tick lands at fifteen minutes");
+  assert.equal(db.calls.listPending, 2, "the backstop tick lands at thirty minutes");
 
   await pass(t, BACKSTOP_MS - 1);
   assert.equal(db.calls.listPending, 2, "and then quiet again");
@@ -179,7 +182,7 @@ test("a submit resumes it: six-second cadence while a track is pending, asleep o
   poller.noteInFlight();
 
   await pass(t, INTERVAL_MS);
-  assert.equal(db.calls.listPending, 2, "the first check comes six seconds after the submit, not fifteen minutes");
+  assert.equal(db.calls.listPending, 2, "the first check comes six seconds after the submit, not thirty minutes");
   assert.equal(provider.mock.callCount(), 0, "a queued row with no task id yet is left alone, as before");
 
   // The provider accepted the job: the route records the task id and tells the poller again.
@@ -201,7 +204,7 @@ test("a submit resumes it: six-second cadence while a track is pending, asleep o
   assert.equal(drained, 6, "one more check confirms the queue is empty");
 
   await pass(t, BACKSTOP_MS - INTERVAL_MS);
-  assert.equal(db.calls.listPending, drained, "then it sleeps: no query for fifteen minutes");
+  assert.equal(db.calls.listPending, drained, "then it sleeps: no query for thirty minutes");
   await pass(t, INTERVAL_MS);
   assert.equal(db.calls.listPending, drained + 1, "until the backstop");
 });
@@ -222,7 +225,7 @@ test("a row that never got a task id does not hold the database open", async (t)
   assert.equal(db.calls.listPending, 1, "one query at boot sees it, and the poller goes straight back to sleep");
 
   await pass(t, 1);
-  assert.equal(db.calls.listPending, 2, "the backstop still looks every fifteen minutes");
+  assert.equal(db.calls.listPending, 2, "the backstop still looks every thirty minutes");
 });
 
 test("a submit still waiting for its task id is watched until it is older than the job timeout", async (t) => {
@@ -282,7 +285,7 @@ test("a submit that lands while a tick is querying is not lost", async (t) => {
   assert.equal(calls, 1);
 
   await pass(t, INTERVAL_MS);
-  assert.equal(calls, 2, "picked up six seconds later, not at the fifteen-minute backstop");
+  assert.equal(calls, 2, "picked up six seconds later, not at the thirty-minute backstop");
 });
 
 test("a dead database is noticed: a backstop tick that cannot reach it logs an error, and the poller keeps looking", async (t) => {
@@ -306,7 +309,7 @@ test("a dead database is noticed: a backstop tick that cannot reach it logs an e
   assert.equal(
     db.calls.listPending,
     3,
-    "an unreachable database is not an empty queue: retried in six seconds, not fifteen minutes",
+    "an unreachable database is not an empty queue: retried in six seconds, not thirty minutes",
   );
   assert.equal(errors.mock.callCount(), 1, "and the error is not repeated on every retry");
 
